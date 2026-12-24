@@ -1,3 +1,4 @@
+
 name: Android Dumper Build
 
 on:
@@ -112,10 +113,47 @@ jobs:
           print("Запись журнала добавлена:", path)
           PY
 
+      - name: Исправление System.IO.Path
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+
+          path = os.environ["MAIN"]
+
+          with open(path, "r", encoding="utf-8") as f:
+              source = f.read()
+
+          # Убираем повторные System.IO.
+          source = re.sub(
+              r'(?:System\.IO\.)+Path\.',
+              'System.IO.Path.',
+              source
+          )
+
+          # Добавляем System.IO только к обычному Path.
+          source = re.sub(
+              r'(?<![\w.])Path\.',
+              'System.IO.Path.',
+              source
+          )
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(source)
+
+          if "System.IO.System.IO.Path." in source:
+              raise SystemExit("Обнаружен повторный System.IO.Path")
+
+          print("Path исправлен.")
+
+          for number, line in enumerate(source.splitlines(), 1):
+              if "Path." in line:
+                  print(f"{number}: {line.strip()}")
+          PY
+
       - name: Сохранение изменённого исходника
         run: |
           cp "$MAIN" diagnostics/MainActivity.cs
-
           echo "Исходник изменён и сохранён."
 
       - name: Установка .NET 8
@@ -150,10 +188,6 @@ jobs:
             </application>
           </manifest>
           EOF
-
-      - name: Исправление Path
-        run: |
-          sed -i 's/\bPath\./System.IO.Path./g' "$MAIN"
 
       - name: Сборка APK
         run: |
