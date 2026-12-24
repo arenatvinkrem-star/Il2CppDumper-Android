@@ -3,10 +3,9 @@ name: Android Dumper Build
 
 on:
   workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
+  push:
+    branches:
+      - main
 
     steps:
       - name: Checkout
@@ -51,4 +50,3 @@ jobs:
           name: Il2CppDumper-APK
           path: project/**/bin/Release/net8.0-android/publish/*.apk
           if-no-files-found: error
-concurrency: 
