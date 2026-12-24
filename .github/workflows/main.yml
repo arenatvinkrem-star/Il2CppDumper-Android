@@ -6,6 +6,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,52 +19,104 @@ jobs:
 
       - name: Распаковка проекта
         run: |
-          mkdir -p project
+          mkdir -p project diagnostics signed
           unzip -o Il2CppDumper-Android.zip -d project
 
-      - name: Поиск исходников
-        run: |
-          echo "========== ВСЕ C# ФАЙЛЫ =========="
-          find project -type f -name "*.cs" -print | sort
-
-          echo "========== MAIN ACTIVITY =========="
-          find project -type f -name "MainActivity.cs" -print
-
-          echo "========== ПРОЕКТЫ =========="
-          find project -type f -name "*.csproj" -print
-
-      - name: Определение путей
+      - name: Поиск проекта и исходника
         run: |
           PROJECT=$(find project -type f -name "Il2CppDumper.Android.csproj" | head -n 1)
           MAIN=$(find project -type f -name "MainActivity.cs" | head -n 1)
 
-          if [ -z "$PROJECT" ]; then
-            echo "::error::Il2CppDumper.Android.csproj не найден"
-            exit 1
-          fi
-
-          if [ -z "$MAIN" ]; then
-            echo "::error::MainActivity.cs не найден"
+          if [ -z "$PROJECT" ] || [ -z "$MAIN" ]; then
+            echo "::error::Не найден проект или MainActivity.cs"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT")
 
-          echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "MAIN=$MAIN" >> "$GITHUB_ENV"
 
           echo "Найден проект: $PROJECT"
           echo "Найден MainActivity: $MAIN"
 
-          cp "$MAIN" "$MAIN.original"
+          cp "$MAIN" diagnostics/MainActivity.cs.original
 
-          echo "Исходник сохранён: $MAIN.original"
-
-      - name: Проверка исходника
+      - name: Добавление записи журнала
         run: |
-          echo "========== НАЧАЛО MAINACTIVITY =========="
-          sed -n '1,240p' "$MAIN"
+          python3 - <<'PY'
+          import os
+
+          path = os.environ["MAIN"]
+
+          with open(path, "r", encoding="utf-8-sig") as f:
+              source = f.read()
+
+          marker = "    void Append(string message)"
+          start = source.find(marker)
+
+          if start < 0:
+              raise SystemExit("Метод Append не найден")
+
+          brace = source.find("{", start)
+          depth = 0
+          end = -1
+
+          for i in range(brace, len(source)):
+              if source[i] == "{":
+                  depth += 1
+              elif source[i] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      end = i + 1
+                      break
+
+          if end < 0:
+              raise SystemExit("Не удалось определить конец метода Append")
+
+          replacement = """    void Append(string message)
+          {
+              try
+              {
+                  var directory = GetExternalFilesDir(null)?.AbsolutePath;
+
+                  if (!string.IsNullOrEmpty(directory))
+                  {
+                      var path = System.IO.Path.Combine(directory, "dumper_log.txt");
+
+                      var line = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")
+                          + " | " + message + System.Environment.NewLine;
+
+                      lock (log)
+                      {
+                          System.IO.File.AppendAllText(path, line, System.Text.Encoding.UTF8);
+                      }
+                  }
+              }
+              catch
+              {
+              }
+
+              RunOnUiThread(() =>
+              {
+                  log.AppendLine(message);
+                  logView.Text = log.ToString();
+              });
+          }"""
+
+          updated = source[:start] + replacement + source[end:]
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(updated)
+
+          print("Запись журнала добавлена:", path)
+          PY
+
+      - name: Сохранение изменённого исходника
+        run: |
+          cp "$MAIN" diagnostics/MainActivity.cs
+
+          echo "Исходник изменён и сохранён."
 
       - name: Установка .NET 8
         uses: actions/setup-dotnet@v4
@@ -112,8 +167,6 @@ jobs:
 
       - name: Создание ключа подписи
         run: |
-          mkdir -p signed
-
           PASS=$(openssl rand -hex 16)
           echo "SIGN_PASS=$PASS" >> "$GITHUB_ENV"
 
@@ -152,11 +205,12 @@ jobs:
               "$APK"
 
             "$APKSIGNER" verify "signed/$NAME"
+
             echo "Подписан: $NAME"
           done < <(find project -type f -name "*.apk" -path "*/publish/*")
 
           if [ "$COUNT" -eq 0 ]; then
-            echo "::error::APK не найдены"
+            echo "::error::APK не найден"
             exit 1
           fi
 
@@ -167,10 +221,9 @@ jobs:
           path: signed/*.apk
           if-no-files-found: error
 
-      - name: Загрузка исходника для анализа
+      - name: Загрузка диагностических исходников
         uses: actions/upload-artifact@v4
         with:
           name: Il2CppDumper-SOURCE-DIAGNOSTICS
-          path: |
-            ${{ env.MAIN }}
-            ${{ env.MAIN }}.original
+          path: diagnostics/
+          if-no-files-found: error
