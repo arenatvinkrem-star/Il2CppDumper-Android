@@ -1,4 +1,3 @@
-
 name: Android Dumper Build
 
 on:
@@ -23,7 +22,7 @@ jobs:
       - name: Установка .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 8.0.408
 
       - name: Установка Java
         uses: actions/setup-java@v4
@@ -37,16 +36,23 @@ jobs:
       - name: Поиск проекта
         run: |
           PROJECT=$(find project -name "Il2CppDumper.Android.csproj" | head -n 1)
+
           if [ -z "$PROJECT" ]; then
             echo "Проект не найден"
             exit 1
           fi
+
           echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
 
       - name: Сборка APK
         run: |
           cd "$PROJECT_DIR"
-          dotnet publish Il2CppDumper.Android.csproj -c Release -f net8.0-android -p:AndroidPackageFormat=apk
+
+          dotnet publish Il2CppDumper.Android.csproj \
+            -c Release \
+            -f net8.0-android \
+            -p:AndroidPackageFormat=apk \
+            -p:CheckEolTargetFramework=false
 
       - name: Загрузка APK
         uses: actions/upload-artifact@v4
