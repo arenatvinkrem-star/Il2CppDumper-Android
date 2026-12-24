@@ -1,0 +1,54 @@
+
+name: Android Dumper Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Распаковка проекта
+        run: |
+          mkdir -p project
+          unzip -o Il2CppDumper-Android-Project-1.zip -d project
+
+      - name: Установка .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Установка Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Установка Android workload
+        run: dotnet workload install android
+
+      - name: Поиск проекта
+        run: |
+          PROJECT=$(find project -name "Il2CppDumper.Android.csproj" | head -n 1)
+          if [ -z "$PROJECT" ]; then
+            echo "Проект не найден"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
+
+      - name: Сборка APK
+        run: |
+          cd "$PROJECT_DIR"
+          dotnet publish Il2CppDumper.Android.csproj -c Release -f net8.0-android -p:AndroidPackageFormat=apk
+
+      - name: Загрузка APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Il2CppDumper-APK
+          path: project/**/bin/Release/net8.0-android/publish/*.apk
+          if-no-files-found: error
+concurrency: 
