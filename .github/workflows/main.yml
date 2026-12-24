@@ -1,3 +1,17 @@
+
+      - name: Создание AndroidManifest
+        run: |
+          cat > "$PROJECT_DIR/AndroidManifest.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application
+              android:label="Il2CppDumper"
+              android:allowBackup="true"
+              android:supportsRtl="true">
+            </application>
+          </manifest>
+          EOF
+          
 name: Android Dumper Build
 
 on:
