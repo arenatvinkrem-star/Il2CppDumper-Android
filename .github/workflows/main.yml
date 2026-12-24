@@ -18,7 +18,7 @@ jobs:
       - name: Распаковка проекта
         run: |
           mkdir -p project
-          unzip -o Il2CppDumper-Android-Project-1.zip -d project
+          unzip -o Il2CppDumper-Android.zip -d project
 
       - name: Установка .NET
         uses: actions/setup-dotnet@v4
