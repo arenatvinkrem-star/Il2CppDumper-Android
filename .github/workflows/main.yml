@@ -64,8 +64,7 @@ jobs:
 
       - name: Исправление Path
         run: |
-          FILE="$PROJECT_DIR/MainActivity.cs"
-          sed -i 's/\bPath\./System.IO.Path./g' "$FILE"
+          sed -i 's/\bPath\./System.IO.Path./g' "$PROJECT_DIR/MainActivity.cs"
 
       - name: Сборка APK
         run: |
@@ -77,9 +76,60 @@ jobs:
             -p:AndroidPackageFormat=apk \
             -p:CheckEolTargetFramework=false
 
-      - name: Загрузка APK
+      - name: Создание ключа подписи
+        run: |
+          mkdir -p signed
+
+          PASS=$(openssl rand -hex 16)
+          echo "SIGN_PASS=$PASS" >> "$GITHUB_ENV"
+
+          keytool -genkeypair \
+            -keystore signing.keystore \
+            -storepass "$PASS" \
+            -keypass "$PASS" \
+            -alias dumper \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Il2CppDumper"
+
+      - name: Подписание APK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
+
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner не найден"
+            exit 1
+          fi
+
+          COUNT=0
+
+          while IFS= read -r APK; do
+            COUNT=$((COUNT + 1))
+            NAME=$(basename "$APK")
+
+            "$APKSIGNER" sign \
+              --ks signing.keystore \
+              --ks-key-alias dumper \
+              --ks-pass env:SIGN_PASS \
+              --key-pass env:SIGN_PASS \
+              --out "signed/$NAME" \
+              "$APK"
+
+            "$APKSIGNER" verify "signed/$NAME"
+
+            echo "Подписан: $NAME"
+          done < <(find project -type f -name "*.apk" -path "*/publish/*")
+
+          if [ "$COUNT" -eq 0 ]; then
+            echo "APK не найдены"
+            exit 1
+          fi
+
+      - name: Загрузка подписанных APK
         uses: actions/upload-artifact@v4
         with:
-          name: Il2CppDumper-APK
-          path: project/**/bin/Release/net8.0-android/publish/*.apk
+          name: Il2CppDumper-SIGNED-APK
+          path: signed/*.apk
           if-no-files-found: error
