@@ -19,7 +19,7 @@ jobs:
           mkdir -p project
           unzip -o Il2CppDumper-Android.zip -d project
 
-      - name: Установка .NET
+      - name: Установка .NET 8
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.408
@@ -30,10 +30,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Установка Android workload
-        run: dotnet workload install android
-
-      - name: Поиск проекта
+      - name: Поиск проекта и фиксация SDK
         run: |
           PROJECT=$(find project -name "Il2CppDumper.Android.csproj" | head -n 1)
 
@@ -42,7 +39,18 @@ jobs:
             exit 1
           fi
 
-          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
+          PROJECT_DIR=$(dirname "$PROJECT")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo '{"sdk":{"version":"8.0.408","rollForward":"latestPatch"}}' > "$PROJECT_DIR/global.json"
+
+          cd "$PROJECT_DIR"
+          dotnet --version
+
+      - name: Установка Android workload
+        run: |
+          cd "$PROJECT_DIR"
+          dotnet workload install android
 
       - name: Сборка APK
         run: |
