@@ -19,6 +19,50 @@ jobs:
           mkdir -p project
           unzip -o Il2CppDumper-Android.zip -d project
 
+      - name: Поиск исходников
+        run: |
+          echo "========== ВСЕ C# ФАЙЛЫ =========="
+          find project -type f -name "*.cs" -print | sort
+
+          echo "========== MAIN ACTIVITY =========="
+          find project -type f -name "MainActivity.cs" -print
+
+          echo "========== ПРОЕКТЫ =========="
+          find project -type f -name "*.csproj" -print
+
+      - name: Определение путей
+        run: |
+          PROJECT=$(find project -type f -name "Il2CppDumper.Android.csproj" | head -n 1)
+          MAIN=$(find project -type f -name "MainActivity.cs" | head -n 1)
+
+          if [ -z "$PROJECT" ]; then
+            echo "::error::Il2CppDumper.Android.csproj не найден"
+            exit 1
+          fi
+
+          if [ -z "$MAIN" ]; then
+            echo "::error::MainActivity.cs не найден"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT")
+
+          echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "MAIN=$MAIN" >> "$GITHUB_ENV"
+
+          echo "Найден проект: $PROJECT"
+          echo "Найден MainActivity: $MAIN"
+
+          cp "$MAIN" "$MAIN.original"
+
+          echo "Исходник сохранён: $MAIN.original"
+
+      - name: Проверка исходника
+        run: |
+          echo "========== НАЧАЛО MAINACTIVITY =========="
+          sed -n '1,240p' "$MAIN"
+
       - name: Установка .NET 8
         uses: actions/setup-dotnet@v4
         with:
@@ -30,18 +74,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Поиск проекта и фиксация SDK
+      - name: Фиксация SDK
         run: |
-          PROJECT=$(find project -name "Il2CppDumper.Android.csproj" | head -n 1)
-
-          if [ -z "$PROJECT" ]; then
-            echo "Проект не найден"
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$PROJECT")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
           echo '{"sdk":{"version":"8.0.408","rollForward":"latestPatch"}}' > "$PROJECT_DIR/global.json"
 
       - name: Установка Android workload
@@ -64,7 +98,7 @@ jobs:
 
       - name: Исправление Path
         run: |
-          sed -i 's/\bPath\./System.IO.Path./g' "$PROJECT_DIR/MainActivity.cs"
+          sed -i 's/\bPath\./System.IO.Path./g' "$MAIN"
 
       - name: Сборка APK
         run: |
@@ -99,7 +133,7 @@ jobs:
           APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
 
           if [ -z "$APKSIGNER" ]; then
-            echo "apksigner не найден"
+            echo "::error::apksigner не найден"
             exit 1
           fi
 
@@ -118,18 +152,25 @@ jobs:
               "$APK"
 
             "$APKSIGNER" verify "signed/$NAME"
-
             echo "Подписан: $NAME"
           done < <(find project -type f -name "*.apk" -path "*/publish/*")
 
           if [ "$COUNT" -eq 0 ]; then
-            echo "APK не найдены"
+            echo "::error::APK не найдены"
             exit 1
           fi
 
-      - name: Загрузка подписанных APK
+      - name: Загрузка APK
         uses: actions/upload-artifact@v4
         with:
           name: Il2CppDumper-SIGNED-APK
           path: signed/*.apk
           if-no-files-found: error
+
+      - name: Загрузка исходника для анализа
+        uses: actions/upload-artifact@v4
+        with:
+          name: Il2CppDumper-SOURCE-DIAGNOSTICS
+          path: |
+            ${{ env.MAIN }}
+            ${{ env.MAIN }}.original
