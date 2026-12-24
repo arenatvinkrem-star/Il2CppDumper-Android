@@ -44,9 +44,6 @@ jobs:
 
           echo '{"sdk":{"version":"8.0.408","rollForward":"latestPatch"}}' > "$PROJECT_DIR/global.json"
 
-          cd "$PROJECT_DIR"
-          dotnet --version
-
       - name: Установка Android workload
         run: |
           cd "$PROJECT_DIR"
@@ -64,6 +61,11 @@ jobs:
             </application>
           </manifest>
           EOF
+
+      - name: Исправление Path
+        run: |
+          FILE="$PROJECT_DIR/MainActivity.cs"
+          sed -i 's/\bPath\./System.IO.Path./g' "$FILE"
 
       - name: Сборка APK
         run: |
